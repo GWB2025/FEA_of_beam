@@ -1,0 +1,13 @@
+  {
+    "length": 10,
+    "E": 200000000000,
+    "I": 0.000025,
+    "elementDivisions": 2,
+    "supports": [
+      { "id": "s1", "position": 0,  "type": "fixed"  },
+      { "id": "s2", "position": 10, "type": "roller" }
+    ],
+    "loads": [
+      { "id": "l1", "type": "point_force", "position": 5, "magnitude": -20000 }
+    ]
+  }
