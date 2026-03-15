@@ -1,4 +1,5 @@
-import type { BeamInput, Mesh, SolverResult, StepByStepData, ElementCurve } from '../engine/types';
+import type { BeamInput, Mesh, SolverResult, StepByStepData, ElementCurve, ModalResult } from '../engine/types';
+import { postProcess } from '../engine/postprocess';
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -168,13 +169,73 @@ function forceFigure(
   ];
 }
 
+// ── Modal helpers ─────────────────────────────────────────────────────────────
+
+/** Flatten + normalise mode shape over the full interpolated curve (mirrors ModalResults.tsx). */
+function flattenModeShape(shape: number[], mesh: Mesh): { xs: number[]; ys: number[] } {
+  const curves = postProcess(mesh, shape);
+  const xs: number[] = [];
+  const ys: number[] = [];
+  for (const curve of curves.deflection) {
+    for (let i = 0; i < curve.xs.length; i++) {
+      xs.push(curve.xs[i]);
+      ys.push(curve.ys[i]);
+    }
+  }
+  const maxAbs = ys.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+  if (maxAbs > 0) {
+    for (let i = 0; i < ys.length; i++) ys[i] /= maxAbs;
+  }
+  return { xs, ys };
+}
+
+/** Build a pgfplots figure for a single normalised mode shape. */
+function modeShapeFigure(
+  modeNum: number, shape: number[], mesh: Mesh, input: BeamInput
+): string[] {
+  const { xs, ys } = flattenModeShape(shape, mesh);
+  const coords = coordStr(xs, ys, 1);
+  const supportMarkers = input.supports
+    .map(s => `(${s.position.toFixed(5)},0)`)
+    .join('');
+
+  return [
+    '\\begin{figure}[H]',
+    '\\centering',
+    '\\begin{tikzpicture}',
+    '\\begin{axis}[',
+    `  title={\\textbf{Mode ${modeNum} Shape (normalised)}},`,
+    '  xlabel={$x$ (m)},',
+    '  ylabel={Normalised displacement},',
+    `  width=0.92\\textwidth, height=5cm,`,
+    `  xmin=0, xmax=${input.length.toFixed(4)},`,
+    '  ymin=-1.5, ymax=1.5,',
+    '  grid=major, grid style={dotted,gray!50},',
+    '  tick label style={font=\\small},',
+    '  label style={font=\\small},',
+    ']',
+    `% Reference axis`,
+    `\\addplot[gray,dashed,thin] coordinates {(0,0)(${input.length.toFixed(4)},0)};`,
+    `% Mode shape`,
+    `\\addplot[violet,thick] coordinates {${coords}};`,
+    `% Support positions`,
+    `\\addplot[only marks,mark=triangle*,mark size=3pt,gray!80] coordinates {${supportMarkers}};`,
+    '\\end{axis}',
+    '\\end{tikzpicture}',
+    `\\caption{Mode ${modeNum} normalised mode shape}`,
+    '\\end{figure}',
+    '',
+  ];
+}
+
 // ── Main report generator ─────────────────────────────────────────────────────
 
 export function generateLatexReport(
   input: BeamInput,
   mesh: Mesh,
   result: SolverResult,
-  stepData: StepByStepData
+  stepData: StepByStepData,
+  modalResult?: ModalResult | null
 ): string {
   const nNodes = mesh.nodes.length;
   const nElems = mesh.elements.length;
@@ -208,13 +269,14 @@ export function generateLatexReport(
     '\\pgfplotsset{compat=1.18}',
     '\\usepackage{hyperref}',
     '\\usepackage{xcolor}',
+    '\\usepackage{cite}',
     '\\hypersetup{colorlinks=true, linkcolor=blue}',
     '',
     '\\setlength{\\parindent}{0pt}',
     '\\setlength{\\parskip}{6pt}',
     '',
     '\\title{\\LARGE\\textbf{FEM Beam Analysis Report}\\\\[0.6em]',
-    '        \\large Euler--Bernoulli Beam --- Direct Stiffness Method}',
+    `        \\large Euler--Bernoulli Beam --- Direct Stiffness Method${modalResult ? ' \\& Modal Analysis' : ''}}`,
     '\\author{FEM Beam Analyser}',
     '\\date{\\today}',
     '',
@@ -240,6 +302,10 @@ export function generateLatexReport(
     `Young's modulus        & $E$     & $${fmtN(input.E)}$~Pa \\\\`,
     `Second moment of area  & $I$     & $${fmtN(input.I)}$~m$^{4}$ \\\\`,
     `Flexural rigidity      & $EI$    & $${fmtN(EI)}$~N\\,m$^{2}$ \\\\`,
+    ...(input.yMax && input.yMax > 0 ? [
+      `Extreme fibre distance & $c$     & $${fmtN(input.yMax)}$~m \\\\`,
+      `Elastic section modulus & $Z = I/c$ & $${fmtN(input.I / input.yMax)}$~m$^{3}$ \\\\`,
+    ] : []),
     `Number of elements     & $n_e$   & ${nElems} \\\\`,
     `Number of nodes        & $n_n$   & ${nNodes} \\\\`,
     `Total DOFs             & $2n_n$  & ${nDOF} \\\\`,
@@ -329,7 +395,7 @@ export function generateLatexReport(
     '\\subsection{Element Stiffness Matrix --- Theory}',
     '',
     'For an Euler--Bernoulli beam element of length $l$, Young\'s modulus $E$,',
-    'and second moment of area $I$, the $4\\times4$ local stiffness matrix is:',
+    'and second moment of area $I$, the $4\\times4$ local stiffness matrix is~\\cite{zienkiewicz2005,cook2002}:',
     '',
     '\\begin{equation}',
     '[k] = \\frac{EI}{l^3}',
@@ -341,9 +407,13 @@ export function generateLatexReport(
     '\\end{bmatrix}',
     '\\end{equation}',
     '',
-    'DOF order: $[v_i,\\ \\theta_i,\\ v_j,\\ \\theta_j]^T$.',
+    'DOF order: $[v_i,\\ \\theta_i,\\ v_j,\\ \\theta_j]^T$~\\cite{mcguire2000}.',
     '',
     '\\subsection{Deflection via Hermite Shape Functions}',
+    '',
+    'Within each element, the transverse displacement is interpolated using',
+    'cubic Hermite shape functions, which guarantee $C^1$ continuity',
+    '(continuity of both displacement and slope) across element boundaries~\\cite{zienkiewicz2005}:',
     '',
     '\\begin{equation}',
     'v(x) = N_1(x)\\,v_i + N_2(x)\\,\\theta_i + N_3(x)\\,v_j + N_4(x)\\,\\theta_j',
@@ -383,6 +453,15 @@ export function generateLatexReport(
   }
 
   L('\\subsection{Global Load Vector}', '');
+  const hasDistributed = input.loads.some(l => l.type === 'udl' || l.type === 'triangular');
+  if (hasDistributed) {
+    L(
+      'Distributed loads (UDL and triangular) are converted to statically equivalent',
+      'nodal forces and moments using 5-point Gauss--Legendre quadrature~\\cite{burden2015}',
+      'applied to $\\int_0^l w(x)\\,N_i(x)\\,\\mathrm{d}x$.',
+      '',
+    );
+  }
   const nonZeroLoads = stepData.loadVector.map((v, i) => ({ v, i })).filter(x => Math.abs(x.v) > 1e-10);
   L(
     '\\begin{table}[H]',
@@ -544,6 +623,65 @@ export function generateLatexReport(
     '\\end{equation}',
   );
 
+  // Max/min bending moment and bending stress
+  {
+    let maxM = -Infinity, maxMx = 0;
+    let minM =  Infinity, minMx = 0;
+    for (const curve of result.moment) {
+      for (let i = 0; i < curve.ys.length; i++) {
+        if (curve.ys[i] > maxM) { maxM = curve.ys[i]; maxMx = curve.xs[i]; }
+        if (curve.ys[i] < minM) { minM = curve.ys[i]; minMx = curve.xs[i]; }
+      }
+    }
+    L(
+      '',
+      '\\subsection{Bending Moment Extremes}',
+      '',
+      '\\begin{table}[H]',
+      '\\centering',
+      '\\begin{tabular}{llrr}',
+      '\\toprule',
+      'Extreme & Location & Value (N\\,m) & Value (kN\\,m) \\\\',
+      '\\midrule',
+      `Maximum & $x = ${fmtN(maxMx, 5)}$~m & $${fmtN(maxM, 5)}$ & $${fmtN(maxM / 1000, 5)}$ \\\\`,
+      `Minimum & $x = ${fmtN(minMx, 5)}$~m & $${fmtN(minM, 5)}$ & $${fmtN(minM / 1000, 5)}$ \\\\`,
+      '\\bottomrule',
+      '\\end{tabular}',
+      '\\caption{Maximum and minimum bending moments}',
+      '\\end{table}',
+    );
+    if (input.yMax && input.yMax > 0) {
+      const sigmaMax = maxM * input.yMax / input.I;
+      const sigmaMin = minM * input.yMax / input.I;
+      const sigmaPeak = Math.max(sigmaMax, Math.abs(sigmaMin));
+      const sigmaPeakX = Math.abs(sigmaMin) > sigmaMax ? minMx : maxMx;
+      const Z = input.I / input.yMax;
+      L(
+        '',
+        '\\subsection{Bending Stress}',
+        '',
+        `Using the Euler--Bernoulli flexure formula~\\cite{hibbeler2017}: $\\sigma = Mc/I$,`,
+        `with elastic section modulus $Z = I/c = ${fmtN(Z, 5)}$~m$^3$.`,
+        'Sign convention: positive stress is tensile at the bottom fibre.',
+        '',
+        '\\begin{table}[H]',
+        '\\centering',
+        '\\begin{tabular}{llrr}',
+        '\\toprule',
+        'Extreme & Location & Value (Pa) & Value (MPa) \\\\',
+        '\\midrule',
+        `Maximum & $x = ${fmtN(maxMx, 5)}$~m & $${fmtN(sigmaMax, 5)}$ & $${fmtN(sigmaMax / 1e6, 5)}$ \\\\`,
+        `Minimum & $x = ${fmtN(minMx, 5)}$~m & $${fmtN(sigmaMin, 5)}$ & $${fmtN(sigmaMin / 1e6, 5)}$ \\\\`,
+        '\\midrule',
+        `Peak tensile $\\max(\\sigma_{\\max},\\,|\\sigma_{\\min}|)$ & $x = ${fmtN(sigmaPeakX, 5)}$~m & $${fmtN(sigmaPeak, 5)}$ & $${fmtN(sigmaPeak / 1e6, 5)}$ \\\\`,
+        '\\bottomrule',
+        '\\end{tabular}',
+        '\\caption{Bending stress at extreme bottom fibre ($\\sigma = Mc/I$). Peak tensile stress is the governing value for tensile design criteria.}',
+        '\\end{table}',
+      );
+    }
+  }
+
   L(
     '',
     '\\subsection{Element Force Extremes}',
@@ -575,7 +713,140 @@ export function generateLatexReport(
     '\\end{equation}',
   );
 
+  // ══════════════════════════════════════════════════════════════════════════
+  if (modalResult && modalResult.modes.length > 0) {
+    L('', '\\section{Modal Analysis}', '');
+
+    // Dynamic properties inputs
+    const rho  = input.rho  ?? 0;
+    const area = input.area ?? 0;
+    L(
+      '\\subsection{Dynamic Properties}',
+      '',
+      '\\begin{table}[H]',
+      '\\centering',
+      '\\begin{tabular}{llr}',
+      '\\toprule',
+      'Parameter & Symbol & Value \\\\',
+      '\\midrule',
+      `Density                       & $\\rho$ & $${fmtN(rho)}$~kg/m$^{3}$ \\\\`,
+      `Cross-sectional area          & $A$     & $${fmtN(area)}$~m$^{2}$ \\\\`,
+      `Mass per unit length          & $\\rho A$ & $${fmtN(rho * area)}$~kg/m \\\\`,
+      `Modes computed                & $n$     & ${modalResult.modes.length} \\\\`,
+      '\\bottomrule',
+      '\\end{tabular}',
+      '\\caption{Dynamic properties used for modal analysis}',
+      '\\end{table}',
+    );
+
+    // Theory
+    L(
+      '',
+      '\\subsection{Theory}',
+      '',
+      'The undamped free-vibration eigenvalue problem is~\\cite{bathe1996,inman2014}:',
+      '',
+      '\\begin{equation}',
+      '[K]\\,\\{\\varphi\\} = \\omega^2\\,[M]\\,\\{\\varphi\\}',
+      '\\end{equation}',
+      '',
+      'where $[M]$ is the global consistent mass matrix assembled from $4\\times4$ element matrices~\\cite{zienkiewicz2005,cook2002}:',
+      '',
+      '\\begin{equation}',
+      '[m]_e = \\frac{\\rho A l}{420}',
+      '\\begin{bmatrix}',
+      ' 156  &  22l  &  54  & -13l \\\\',
+      ' 22l  &  4l^2 &  13l &  -3l^2 \\\\',
+      '  54  &  13l  & 156  & -22l \\\\',
+      '-13l  & -3l^2 & -22l &   4l^2',
+      '\\end{bmatrix}',
+      '\\end{equation}',
+      '',
+      'DOF order: $[v_i,\\ \\theta_i,\\ v_j,\\ \\theta_j]^T$.',
+      '',
+      'The problem is solved by forming $A = [M_r]^{-1}[K_r]$ on the reduced (free) DOFs',
+      'using LU decomposition~\\cite{burden2015}, then computing eigenvalues of $A$ via the \\texttt{math.js}',
+      '\\texttt{eigs} function. Eigenvalues are sorted ascending; natural frequencies follow as',
+      '$\\omega_i = \\sqrt{\\lambda_i}$, $f_i = \\omega_i/(2\\pi)$, $T_i = 1/f_i$~\\cite{meirovitch2001}.',
+      'Mode shapes are normalised so $\\max|v| = 1$.',
+    );
+
+    // Frequency table
+    L(
+      '',
+      '\\subsection{Natural Frequencies}',
+      '',
+      '\\begin{table}[H]',
+      '\\centering',
+      '\\begin{tabular}{crrrr}',
+      '\\toprule',
+      'Mode & $\\omega_n$ (rad/s) & $f_n$ (Hz) & $T_n$ (s) \\\\',
+      '\\midrule',
+    );
+    modalResult.modes.forEach(m => {
+      const T = isFinite(m.period) ? `$${fmtN(m.period, 5)}$` : '$\\infty$';
+      L(`  ${m.modeNumber} & $${fmtN(m.omega, 5)}$ & $${fmtN(m.frequency, 5)}$ & ${T} \\\\`);
+    });
+    L('\\bottomrule', '\\end{tabular}', '\\caption{Natural frequencies and periods}', '\\end{table}');
+
+    // Mode shape figures
+    L('', '\\subsection{Mode Shapes}', '');
+    L(
+      'Each mode shape is plotted as normalised transverse displacement vs.\\ beam position.',
+      'The amplitude is scaled so $\\max|v(x)| = 1$ over the full cubic-Hermite interpolated curve.',
+      '',
+    );
+    modalResult.modes.forEach(m => {
+      L(...modeShapeFigure(m.modeNumber, m.shape, mesh, input));
+    });
+  }
+
   L(
+    '',
+    '\\clearpage',
+    '\\begin{thebibliography}{9}',
+    '',
+    '\\bibitem{zienkiewicz2005}',
+    'Zienkiewicz, O.C. and Taylor, R.L. (2005).',
+    '\\textit{The Finite Element Method for Solid and Structural Mechanics}, 6th~ed.',
+    'Butterworth-Heinemann, Oxford.',
+    '',
+    '\\bibitem{cook2002}',
+    'Cook, R.D., Malkus, D.S., Plesha, M.E. and Witt, R.J. (2002).',
+    '\\textit{Concepts and Applications of Finite Element Analysis}, 4th~ed.',
+    'John Wiley \\& Sons, New York.',
+    '',
+    '\\bibitem{mcguire2000}',
+    'McGuire, W., Gallagher, R.H. and Ziemian, R.D. (2000).',
+    '\\textit{Matrix Structural Analysis}, 2nd~ed.',
+    'John Wiley \\& Sons, New York.',
+    '',
+    '\\bibitem{bathe1996}',
+    'Bathe, K.J. (1996).',
+    '\\textit{Finite Element Procedures}.',
+    'Prentice-Hall, Englewood Cliffs, NJ.',
+    '',
+    '\\bibitem{inman2014}',
+    'Inman, D.J. (2014).',
+    '\\textit{Engineering Vibration}, 4th~ed.',
+    'Pearson, Upper Saddle River, NJ.',
+    '',
+    '\\bibitem{meirovitch2001}',
+    'Meirovitch, L. (2001).',
+    '\\textit{Fundamentals of Vibrations}.',
+    'McGraw-Hill, New York.',
+    '',
+    '\\bibitem{burden2015}',
+    'Burden, R.L., Faires, J.D. and Burden, A.M. (2015).',
+    '\\textit{Numerical Analysis}, 10th~ed.',
+    'Cengage Learning, Boston.',
+    '',
+    '\\bibitem{hibbeler2017}',
+    'Hibbeler, R.C. (2017).',
+    '\\textit{Mechanics of Materials}, 10th~ed.',
+    'Pearson, Hoboken, NJ.',
+    '',
+    '\\end{thebibliography}',
     '',
     '\\bigskip\\hrule\\smallskip',
     '\\noindent\\footnotesize{\\textit{Generated by FEM Beam Analyser --- Euler--Bernoulli Direct Stiffness Method.}}',
@@ -590,9 +861,10 @@ export function downloadLatexReport(
   input: BeamInput,
   mesh: Mesh,
   result: SolverResult,
-  stepData: StepByStepData
+  stepData: StepByStepData,
+  modalResult?: ModalResult | null
 ): void {
-  const content = generateLatexReport(input, mesh, result, stepData);
+  const content = generateLatexReport(input, mesh, result, stepData, modalResult);
   const blob    = new Blob([content], { type: 'text/plain;charset=utf-8' });
   const url     = URL.createObjectURL(blob);
   const a       = document.createElement('a');

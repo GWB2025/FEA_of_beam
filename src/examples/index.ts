@@ -10,6 +10,8 @@ export interface Example {
 // E and I in SI: Pa and m⁴
 const E_steel = 200e9;   // 200 GPa
 const I_standard = 1e-4; // 1×10⁻⁴ m⁴  (EI = 20 MN·m²)
+const rho_steel = 7850;  // kg/m³
+const area_std = 0.01;   // m² (100 cm² steel section, ρA = 78.5 kg/m)
 
 export const examples: Example[] = [
   {
@@ -21,6 +23,9 @@ export const examples: Example[] = [
       E: E_steel,
       I: I_standard,
       elementDivisions: 4,
+      rho: rho_steel,
+      area: area_std,
+      nModes: 6,
       supports: [
         { id: 's1', position: 0,   type: 'pinned' },
         { id: 's2', position: 6,   type: 'roller' },
@@ -39,6 +44,9 @@ export const examples: Example[] = [
       E: E_steel,
       I: I_standard,
       elementDivisions: 4,
+      rho: rho_steel,
+      area: area_std,
+      nModes: 6,
       supports: [
         { id: 's1', position: 0, type: 'fixed' },
       ],
@@ -56,6 +64,9 @@ export const examples: Example[] = [
       E: 20e6 * 1e4,    // 20×10⁶ N/cm² → 200×10⁹ Pa (N/m²)
       I: 2500 * 1e-8,   // 2500 cm⁴ → 2500×10⁻⁸ m⁴
       elementDivisions: 2,
+      rho: rho_steel,
+      area: area_std,
+      nModes: 6,
       supports: [
         { id: 's1', position: 0,  type: 'fixed' },
         { id: 's2', position: 10, type: 'roller' },
@@ -74,6 +85,9 @@ export const examples: Example[] = [
       E: E_steel,
       I: I_standard,
       elementDivisions: 4,
+      rho: rho_steel,
+      area: area_std,
+      nModes: 6,
       supports: [
         { id: 's1', position: 0, type: 'pinned' },
         { id: 's2', position: 6, type: 'roller' },

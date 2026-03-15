@@ -14,22 +14,85 @@ export default function ResultsTable({ result, mesh, input }: Props) {
   // Find support positions for reaction display
   const supportPositions = new Set(input.supports.map(s => s.position));
 
+  // Maximum and minimum bending moment (signed) and their locations
+  let maxM = -Infinity, maxMx = 0;
+  let minM =  Infinity, minMx = 0;
+  for (const curve of result.moment) {
+    for (let i = 0; i < curve.ys.length; i++) {
+      if (curve.ys[i] > maxM) { maxM = curve.ys[i]; maxMx = curve.xs[i]; }
+      if (curve.ys[i] < minM) { minM = curve.ys[i]; minMx = curve.xs[i]; }
+    }
+  }
+  const yMax = input.yMax && input.yMax > 0 ? input.yMax : null;
+  // σ = M·c/I — sign preserved: positive = tensile at bottom fibre, negative = compressive
+  const sigmaMax = yMax !== null ? maxM * yMax / input.I : null;
+  const sigmaMin = yMax !== null ? minM * yMax / input.I : null;
+  // Peak tensile stress anywhere in the beam (either fibre, either zone)
+  const sigmaPeakTensile = sigmaMax !== null && sigmaMin !== null
+    ? Math.max(sigmaMax, Math.abs(sigmaMin))
+    : null;
+  const sigmaPeakTensileX = (sigmaMax !== null && sigmaMin !== null)
+    ? (Math.abs(sigmaMin) > sigmaMax ? minMx : maxMx)
+    : null;
+
   return (
     <div className="space-y-6">
-      {/* Max deflection summary */}
-      <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
-        <h3 className="text-sm font-semibold text-blue-800 dark:text-blue-200 mb-2">Maximum Deflection</h3>
-        <div className="flex gap-8">
-          <div>
-            <div className="text-2xl font-mono font-bold text-blue-700 dark:text-blue-300">
-              {fmt(result.maxDeflection.value * 1000, 4)} mm
+      {/* Max deflection + max stress summary */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="bg-blue-50 dark:bg-blue-950 border border-blue-200 dark:border-blue-800 rounded-lg p-4">
+          <h3 className="text-sm font-semibold text-blue-800 dark:text-blue-200 mb-2">Maximum Deflection</h3>
+          <div className="flex gap-8">
+            <div>
+              <div className="text-2xl font-mono font-bold text-blue-700 dark:text-blue-300">
+                {fmt(result.maxDeflection.value * 1000, 4)} mm
+              </div>
+              <div className="text-xs text-blue-500">= {fmt(result.maxDeflection.value, 4)} m</div>
             </div>
-            <div className="text-xs text-blue-500">= {fmt(result.maxDeflection.value, 4)} m</div>
+            <div>
+              <div className="text-sm text-blue-600 dark:text-blue-400">Location</div>
+              <div className="font-mono text-blue-700 dark:text-blue-300">{fmt(result.maxDeflection.x, 4)} m from left</div>
+            </div>
           </div>
-          <div>
-            <div className="text-sm text-blue-600 dark:text-blue-400">Location</div>
-            <div className="font-mono text-blue-700 dark:text-blue-300">{fmt(result.maxDeflection.x, 4)} m from left</div>
-          </div>
+        </div>
+
+        <div className="bg-red-50 dark:bg-red-950 border border-red-200 dark:border-red-800 rounded-lg p-4">
+          <h3 className="text-sm font-semibold text-red-800 dark:text-red-200 mb-2">Bending Stress  <span className="font-normal text-red-400 dark:text-red-600">(σ = M·c / I)</span></h3>
+          {sigmaMax !== null && sigmaMin !== null && sigmaPeakTensile !== null ? (
+            <div className="space-y-2">
+              <div className="flex gap-6">
+                <div>
+                  <div className="text-xs text-red-500 dark:text-red-400 mb-0.5">Maximum</div>
+                  <div className="text-xl font-mono font-bold text-red-700 dark:text-red-300">
+                    {fmt(sigmaMax / 1e6, 4)} MPa
+                  </div>
+                  <div className="text-xs text-red-400">{fmt(maxMx, 4)} m from left</div>
+                </div>
+                <div>
+                  <div className="text-xs text-red-500 dark:text-red-400 mb-0.5">Minimum</div>
+                  <div className="text-xl font-mono font-bold text-red-700 dark:text-red-300">
+                    {fmt(sigmaMin / 1e6, 4)} MPa
+                  </div>
+                  <div className="text-xs text-red-400">{fmt(minMx, 4)} m from left</div>
+                </div>
+              </div>
+              <div className="border-t border-red-100 dark:border-red-900 pt-2">
+                <div className="text-xs text-red-500 dark:text-red-400 mb-0.5">
+                  Peak tensile stress — max(σ<sub>max</sub>, |σ<sub>min</sub>|)
+                </div>
+                <div className="text-xl font-mono font-bold text-red-700 dark:text-red-300">
+                  {fmt(sigmaPeakTensile / 1e6, 4)} MPa
+                </div>
+                <div className="text-xs text-red-400">{fmt(sigmaPeakTensileX!, 4)} m from left</div>
+              </div>
+              <div className="text-xs text-red-400 dark:text-red-600 border-t border-red-100 dark:border-red-900 pt-1">
+                Sign convention: + tension at bottom fibre · − compression at bottom fibre
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-red-400 dark:text-red-600 mt-1">
+              Set extreme fibre distance <em>c</em> in Beam Geometry to compute.
+            </p>
+          )}
         </div>
       </div>
 

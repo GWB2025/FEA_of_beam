@@ -1,0 +1,19 @@
+  {
+	"_comment": "EMA: Simply Supported Beam (Pinned-Roller), t=1mm",
+    "length": 1.6,
+    "E": 210e9,
+    "I": 6.61807e-7,
+	"rho": 7860,
+	"area": 3.738495e-4,
+    "elementDivisions": 1,
+	"yMax": 0.06,
+    "supports": [
+      { "id": "s1", "position": 0,   "type": "pinned" },
+      { "id": "s2", "position": 1.6, "type": "roller" }
+    ],
+    "loads": [
+      { "id": "l1", "type": "point_force", "position": 0.3, "magnitude": -800 },
+      { "id": "l2", "type": "point_force", "position": 0.8, "magnitude": -700 },
+      { "id": "l3", "type": "point_force", "position": 1.3, "magnitude": -800 }
+    ]
+  }

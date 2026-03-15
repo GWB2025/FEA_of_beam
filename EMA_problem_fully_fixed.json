@@ -1,7 +1,10 @@
   {
+	"_comment": "EMA: Fully Fixed Supported Beam (fixed-fixed)",
     "length": 1.6,
     "E": 210000000000,
     "I": 0.00000245477,
+	"rho": 7860,
+	"area": 0.001458,
     "elementDivisions": 1,
     "supports": [
       { "id": "s1", "position": 0,   "type": "fixed" },

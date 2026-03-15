@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import type { BeamInput, SolverResult } from './engine/types';
+import type { BeamInput, SolverResult, ModalResult } from './engine/types';
 import type { Mesh } from './engine/types';
 import { solve } from './engine/solver';
 import { examples } from './examples';
@@ -8,6 +8,7 @@ import BeamDiagram from './components/BeamDiagram/BeamDiagram';
 import ResultsTable from './components/ResultsTable/ResultsTable';
 import Charts from './components/Charts/Charts';
 import StepByStep from './components/StepByStep/StepByStep';
+import ModalResults from './components/Modal/ModalResults';
 import { downloadLatexReport } from './utils/latexReport';
 import type { StepByStepData } from './engine/types';
 import Tooltip from './components/Tooltip';
@@ -26,13 +27,14 @@ const defaultInput: BeamInput = {
   ],
 };
 
-type Tab = 'diagrams' | 'results' | 'stepbystep';
+type Tab = 'diagrams' | 'results' | 'stepbystep' | 'modal';
 
 export default function App() {
   const [input, setInput] = useState<BeamInput>(defaultInput);
   const [result, setResult] = useState<SolverResult | null>(null);
   const [mesh, setMesh] = useState<Mesh | null>(null);
   const [stepData, setStepData] = useState<StepByStepData | null>(null);
+  const [modalResult, setModalResult] = useState<ModalResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('diagrams');
   const [dark, setDark] = useState(false);
@@ -44,10 +46,12 @@ export default function App() {
       setMesh(out.mesh);
       setResult(out.result);
       setStepData(out.stepByStep);
+      setModalResult(out.modalResult ?? null);
       setActiveTab('diagrams');
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
       setResult(null);
+      setModalResult(null);
     }
   }, [input]);
 
@@ -56,6 +60,7 @@ export default function App() {
     setResult(null);
     setMesh(null);
     setStepData(null);
+    setModalResult(null);
     setError(null);
   };
 
@@ -64,6 +69,7 @@ export default function App() {
     setResult(null);
     setMesh(null);
     setStepData(null);
+    setModalResult(null);
     setError(null);
   };
 
@@ -137,7 +143,7 @@ export default function App() {
               <>
                 {/* Tabs + LaTeX download */}
                 <div className="flex items-center border-b border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 px-4 pt-2">
-                  <div className="flex flex-1">
+                  <div className="flex flex-1 flex-wrap">
                     {(['diagrams', 'results', 'stepbystep'] as Tab[]).map(tab => (
                       <button
                         key={tab}
@@ -151,11 +157,23 @@ export default function App() {
                         {tab === 'diagrams' ? 'Diagrams' : tab === 'results' ? 'Results' : 'Step-by-Step'}
                       </button>
                     ))}
+                    {modalResult && (
+                      <button
+                        onClick={() => setActiveTab('modal')}
+                        className={`px-4 py-2 text-sm font-medium border-b-2 transition-colors ${
+                          activeTab === 'modal'
+                            ? 'border-violet-600 text-violet-600 dark:border-violet-400 dark:text-violet-400'
+                            : 'border-transparent text-gray-500 hover:text-violet-600 dark:hover:text-violet-400'
+                        }`}
+                      >
+                        Modal
+                      </button>
+                    )}
                   </div>
                   {result && mesh && stepData && (
                     <Tooltip text="Download a full LaTeX report (.tex) with matrices, tables and pgfplots diagrams" position="left" width="w-64">
                       <button
-                        onClick={() => downloadLatexReport(input, mesh, result, stepData)}
+                        onClick={() => downloadLatexReport(input, mesh, result, stepData, modalResult)}
                         className="mb-1 flex items-center gap-1.5 text-xs bg-green-600 hover:bg-green-700 text-white rounded px-3 py-1.5 font-medium shadow-sm transition-colors"
                       >
                         ⬇ LaTeX Report
@@ -168,6 +186,7 @@ export default function App() {
                   {activeTab === 'diagrams' && <Charts result={result} mesh={mesh} input={input} />}
                   {activeTab === 'results' && <ResultsTable result={result} mesh={mesh} input={input} />}
                   {activeTab === 'stepbystep' && stepData && <StepByStep data={stepData} mesh={mesh} />}
+                  {activeTab === 'modal' && modalResult && <ModalResults modalResult={modalResult} mesh={mesh} input={input} />}
                 </div>
               </>
             )}

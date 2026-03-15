@@ -23,6 +23,15 @@ type EUnit = keyof typeof E_UNITS;
 const I_UNITS = { 'm⁴': 1, 'cm⁴': 1e-8 } as const;
 type IUnit = keyof typeof I_UNITS;
 
+const RHO_UNITS = { 'kg/m³': 1, 'g/cm³': 1000 } as const;
+type RhoUnit = keyof typeof RHO_UNITS;
+
+const AREA_UNITS = { 'm²': 1, 'cm²': 1e-4, 'mm²': 1e-6 } as const;
+type AreaUnit = keyof typeof AREA_UNITS;
+
+const YMAX_UNITS = { m: 1, cm: 0.01, mm: 0.001 } as const;
+type YMaxUnit = keyof typeof YMAX_UNITS;
+
 const unitSelectClass = "border rounded px-1 py-1 text-xs dark:bg-gray-800 dark:border-gray-600";
 const numInputClass = "w-24 border rounded px-2 py-1 text-right dark:bg-gray-800 dark:border-gray-600";
 
@@ -32,6 +41,9 @@ export default function InputPanel({ input, onChange, onSolve }: Props) {
   const [lenUnit, setLenUnit] = useState<LenUnit>('m');
   const [eUnit, setEUnit]     = useState<EUnit>('N/m²');
   const [iUnit, setIUnit]     = useState<IUnit>('m⁴');
+  const [rhoUnit, setRhoUnit] = useState<RhoUnit>('kg/m³');
+  const [areaUnit, setAreaUnit] = useState<AreaUnit>('m²');
+  const [yMaxUnit, setYMaxUnit] = useState<YMaxUnit>('mm');
   const [showJsonHelp, setShowJsonHelp] = useState(false);
 
   const lf = LENGTH_UNITS[lenUnit]; // length factor: SI = display * lf
@@ -174,6 +186,23 @@ export default function InputPanel({ input, onChange, onSolve }: Props) {
             </div>
           </div>
 
+          {/* yMax (extreme fibre distance) */}
+          <div className="flex items-center justify-between gap-2">
+            <InfoLabel label="c (extreme fibre)" tooltip="Distance from the neutral axis to the outermost fibre of the cross-section. Used to compute bending stress σ = M·c / I. Leave as 0 to skip stress calculation." className="text-gray-600 dark:text-gray-400 shrink-0" />
+            <div className="flex items-center gap-1">
+              <NumericInput
+                value={(input.yMax ?? 0) / YMAX_UNITS[yMaxUnit]}
+                onChange={v => update({ yMax: Math.max(0, v) * YMAX_UNITS[yMaxUnit] })}
+                placeholder="e.g. 100"
+                className={numInputClass}
+                tooltip="Extreme fibre distance c (half-depth for symmetric sections). σ_max = M_max · c / I."
+              />
+              <select value={yMaxUnit} onChange={e => setYMaxUnit(e.target.value as YMaxUnit)} className={unitSelectClass}>
+                {(Object.keys(YMAX_UNITS) as YMaxUnit[]).map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+          </div>
+
           {/* Subdivisions */}
           <label className="flex items-center justify-between gap-2">
             <InfoLabel label="Subdivisions / span" tooltip="Number of Euler-Bernoulli elements per span between adjacent nodes. More elements improve accuracy for distributed loads." className="text-gray-600 dark:text-gray-400" />
@@ -189,6 +218,68 @@ export default function InputPanel({ input, onChange, onSolve }: Props) {
           EI = {fmt(input.E * input.I)} N·m²
           {' '}({fmt(input.E / E_UNITS[eUnit])} {eUnit} · {fmt(input.I / I_UNITS[iUnit])} {iUnit})
         </p>
+      </section>
+
+      {/* ── Dynamic Properties ── */}
+      <section>
+        <h2 className="font-semibold text-violet-700 dark:text-violet-400 uppercase text-xs tracking-wider mb-2">Dynamic Properties</h2>
+        <p className="text-xs text-gray-400 dark:text-gray-500 -mt-1 mb-2">
+          Set ρ &amp; A to enable modal analysis. Leave as 0 to skip.
+        </p>
+        <div className="space-y-2">
+
+          {/* ρ (density) */}
+          <div className="flex items-center justify-between gap-2">
+            <InfoLabel label="ρ (density)" tooltip="Material density. Set > 0 to enable modal analysis." className="text-gray-600 dark:text-gray-400 shrink-0" />
+            <div className="flex items-center gap-1">
+              <NumericInput
+                value={(input.rho ?? 0) / RHO_UNITS[rhoUnit]}
+                onChange={v => update({ rho: Math.max(0, v) * RHO_UNITS[rhoUnit] })}
+                placeholder="e.g. 7850"
+                className={numInputClass}
+                tooltip="Density of the beam material (e.g. 7850 kg/m³ for steel). Set to 0 to skip modal analysis."
+              />
+              <select value={rhoUnit} onChange={e => setRhoUnit(e.target.value as RhoUnit)} className={unitSelectClass}>
+                {(Object.keys(RHO_UNITS) as RhoUnit[]).map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {/* A (cross-sectional area) */}
+          <div className="flex items-center justify-between gap-2">
+            <InfoLabel label="A (area)" tooltip="Cross-sectional area of the beam. Set > 0 to enable modal analysis." className="text-gray-600 dark:text-gray-400 shrink-0" />
+            <div className="flex items-center gap-1">
+              <NumericInput
+                value={(input.area ?? 0) / AREA_UNITS[areaUnit]}
+                onChange={v => update({ area: Math.max(0, v) * AREA_UNITS[areaUnit] })}
+                placeholder="e.g. 0.01"
+                className={numInputClass}
+                tooltip="Cross-sectional area in the selected unit (e.g. 0.01 m² = 100 cm²)."
+              />
+              <select value={areaUnit} onChange={e => setAreaUnit(e.target.value as AreaUnit)} className={unitSelectClass}>
+                {(Object.keys(AREA_UNITS) as AreaUnit[]).map(u => <option key={u} value={u}>{u}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {/* Modes count */}
+          <div className="flex items-center justify-between gap-2">
+            <InfoLabel label="Modes" tooltip="Number of natural frequencies and mode shapes to compute (1–10)." className="text-gray-600 dark:text-gray-400 shrink-0" />
+            <NumericInput
+              value={input.nModes ?? 6}
+              onChange={v => update({ nModes: Math.min(10, Math.max(1, Math.round(v))) })}
+              className={numInputClass}
+              tooltip="Integer 1–10. Number of modes to compute in modal analysis."
+            />
+          </div>
+
+          {/* ρA display */}
+          {(input.rho ?? 0) > 0 && (input.area ?? 0) > 0 && (
+            <p className="text-xs text-violet-600 dark:text-violet-400">
+              ρA = {fmt((input.rho ?? 0) * (input.area ?? 0))} kg/m
+            </p>
+          )}
+        </div>
       </section>
 
       {/* ── Supports ── */}
@@ -324,6 +415,10 @@ export default function InputPanel({ input, onChange, onSolve }: Props) {
                     ['elementDivisions', 'integer', 'Elements per span (≥ 1). 4–8 is typical.'],
                     ['supports', 'array', 'One or more support objects (see below).'],
                     ['loads', 'array', 'Zero or more load objects (see below).'],
+                    ['yMax', 'number (optional)', 'Extreme fibre distance c in metres (e.g. 0.1 = 100 mm). Enables bending stress calculation: σ = M·c / I.'],
+                    ['rho', 'number (optional)', 'Density in kg/m³ (e.g. 7850 for steel). Enables modal analysis when combined with area.'],
+                    ['area', 'number (optional)', 'Cross-sectional area in m² (e.g. 0.01 = 100 cm²). Enables modal analysis when combined with rho.'],
+                    ['nModes', 'integer (optional)', 'Number of natural frequencies to compute (1–10). Defaults to 6.'],
                   ].map(([f, t, d]) => (
                     <tr key={f} className="border-b border-gray-100 dark:border-gray-800">
                       <td className="px-2 py-1 border border-gray-200 dark:border-gray-700 font-mono">{f}</td>
@@ -386,6 +481,9 @@ export default function InputPanel({ input, onChange, onSolve }: Props) {
   "E": 200e9,
   "I": 1e-4,
   "elementDivisions": 4,
+  "rho": 7850,
+  "area": 0.01,
+  "nModes": 6,
   "supports": [
     { "id": "s1", "position": 0,   "type": "pinned" },
     { "id": "s2", "position": 6,   "type": "roller" }

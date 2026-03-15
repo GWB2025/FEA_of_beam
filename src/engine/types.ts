@@ -51,6 +51,10 @@ export interface BeamInput {
   elementDivisions: number; // extra divisions per span for smoother output
   supports: Support[];
   loads: Load[];
+  yMax?: number;          // m    — distance from neutral axis to extreme fibre (for stress)
+  rho?: number;           // kg/m³ — density (modal analysis)
+  area?: number;          // m²   — cross-sectional area (modal analysis)
+  nModes?: number;        // number of modes to compute (default 6)
 }
 
 // ── Mesh ────────────────────────────────────────────────────────────────────
@@ -96,6 +100,20 @@ export interface ElementCurve {
   elementId: number;
   xs: number[];       // global x positions
   ys: number[];       // values
+}
+
+// ── Modal analysis results ────────────────────────────────────────────────────
+
+export interface ModeShape {
+  modeNumber: number;
+  omega: number;      // rad/s
+  frequency: number;  // Hz
+  period: number;     // s
+  shape: number[];    // full-DOF normalised eigenvector
+}
+
+export interface ModalResult {
+  modes: ModeShape[];
 }
 
 export interface StepByStepData {

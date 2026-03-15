@@ -1,10 +1,12 @@
 import { lusolve, matrix } from 'mathjs';
-import type { BeamInput, Mesh, SolverResult, StepByStepData } from './types';
+import type { BeamInput, Mesh, SolverResult, StepByStepData, ModalResult } from './types';
 import { buildMesh } from './mesh';
 import { assembleGlobalStiffness, elementStiffness } from './stiffness';
 import { assembleLoadVector } from './loads';
 import { applyBoundaryConditions } from './boundary';
 import { postProcess } from './postprocess';
+import { assembleGlobalMass } from './mass';
+import { reduceMatrix, solveModal } from './modal';
 
 /** Plain JS matrix-vector multiply — avoids math.js type ambiguities */
 function matVecMul(A: number[][], v: number[]): number[] {
@@ -15,6 +17,7 @@ export interface SolveOutput {
   mesh: Mesh;
   result: SolverResult;
   stepByStep: StepByStepData;
+  modalResult?: ModalResult;
 }
 
 export function solve(input: BeamInput): SolveOutput {
@@ -95,5 +98,14 @@ export function solve(input: BeamInput): SolveOutput {
     reactions,
   };
 
-  return { mesh, result, stepByStep };
+  // ── Modal analysis (if ρ and A are provided) ─────────────────────────────
+  let modalResult: ModalResult | undefined;
+  if (input.rho && input.rho > 0 && input.area && input.area > 0) {
+    const M = assembleGlobalMass(mesh, input.rho, input.area);
+    const Mred = reduceMatrix(M, freeDOFs);
+    const nModes = input.nModes ?? 6;
+    modalResult = solveModal(Kred, Mred, freeDOFs, K.length, nModes);
+  }
+
+  return { mesh, result, stepByStep, modalResult };
 }
