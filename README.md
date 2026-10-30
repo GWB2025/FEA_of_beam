@@ -40,6 +40,13 @@ npm install
 npm run dev
 ```
 
+## AI assistance
+
+This project includes contributions developed by Gordon Brindle with assistance
+from OpenAI's ChatGPT, particularly with software implementation and
+documentation. Gordon directs the project and makes the final design and
+development decisions.
+
 ## License
 
 MIT
